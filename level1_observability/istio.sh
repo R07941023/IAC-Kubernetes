@@ -13,8 +13,11 @@ echo "--- check istio version ---"
 istioctl version
 
 echo "--- install istio controller plane for default ---"
-istioctl install --set profile=default -y  
+istioctl install --set profile=default -y
 kubectl get pods -n istio-system
+
+echo "--- expose istio ingressgateway https on 30444 (istioctl install resets this to 443) ---"
+kubectl patch svc istio-ingressgateway -n istio-system --type=json -p='[{"op":"replace","path":"/spec/ports/2/port","value":30444}]'
 
 echo "--- install plugin ---"
 kubectl apply -f samples/addons
