@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: n8n
-          image: n8nio/n8n
+          image: n8nio/n8n:3.6.8
           ports:
             - containerPort: 5678
           command: ["n8n"]

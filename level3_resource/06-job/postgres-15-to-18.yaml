@@ -1,0 +1,118 @@
+# One-off migration of the shared PostgreSQL from 15 to 18 (dump and restore).
+# Run from level3_resource:
+#   1. Pin versions while the database is still up. Both images use pull policy Always, so a
+#      restart during the downtime could otherwise pull a newer release:
+#        kubectl apply -f 05-app/n8n-main.yaml -f 05-app/n8n-worker.yaml -f 05-app/litellm.yaml
+#        kubectl rollout status -n ai deploy/n8n deploy/n8n-runner deploy/litellm (one at a time)
+#   2. kubectl apply -f 04-pvpvc/postgres.yaml
+#   3. kubectl apply -f 05-app/02-postgres.yaml          (replicas: 0, downtime starts)
+#      kubectl wait -n infra-net --for=delete pod -l app=postgres --timeout=120s
+#   4. kubectl apply -f 06-job/postgres-15-to-18.yaml
+#      kubectl wait -n infra-net --for=condition=complete job/postgres-15-to-18 --timeout=1200s
+#      The log must end with "MIGRATION OK": kubectl logs -n infra-net job/postgres-15-to-18
+#   5. set replicas: 1 in 05-app/02-postgres.yaml and apply it (downtime ends)
+#
+# The PostgreSQL 15 directory is mounted read-only and copied to scratch space first.
+# If the job fails, do not continue to step 5. To retry, delete the job and empty E:\postgres18.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-15-to-18
+  namespace: infra-net
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      initContainers:
+        - name: dump-15
+          image: pgvector/pgvector:0.8.0-pg15
+          command:
+            - bash
+            - -c
+            - |
+              set -euo pipefail
+              if [ -e /old/postmaster.pid ]; then
+                echo "ABORT: PostgreSQL 15 is still running or was not shut down cleanly"; exit 1
+              fi
+              if [ -n "$(ls -A /new)" ]; then
+                echo "ABORT: the PostgreSQL 18 directory is not empty"; exit 1
+              fi
+              cp -a /old /work/pg15
+              cat > /work/count.sql <<'SQL'
+              select current_database()||'.'||n.nspname||'.'||c.relname||' rows='||
+                (xpath('/row/c/text()', query_to_xml(format('select count(*) c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
+              from pg_class c join pg_namespace n on n.oid = c.relnamespace
+              where c.relkind = 'r' and n.nspname not in ('pg_catalog', 'information_schema');
+              select current_database()||'.'||schemaname||'.'||sequencename||' seq='||coalesce(last_value::text, 'unused') from pg_sequences;
+              select current_database()||'.'||n.nspname||' relkind='||c.relkind::text||' count='||count(*)
+              from pg_class c join pg_namespace n on n.oid = c.relnamespace
+              where n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast') group by n.nspname, c.relkind;
+              SQL
+              cat > /work/count.sh <<'SH'
+              set -euo pipefail
+              for db in $(psql -U postgres -Atc "select datname from pg_database where datallowconn"); do
+                psql -U postgres -d "$db" -v ON_ERROR_STOP=1 -At -f /work/count.sql
+              done | LC_ALL=C sort
+              SH
+              chown -R postgres:postgres /work
+              gosu postgres bash -euo pipefail -c '
+                pg_ctl -D /work/pg15 -o "-c listen_addresses=" -w -t 120 start >/dev/null
+                bash /work/count.sh > /work/count15.txt
+                pg_dumpall -U postgres > /work/all.sql
+                pg_ctl -D /work/pg15 -m fast -w stop >/dev/null'
+              tail -n 5 /work/all.sql | grep -q "PostgreSQL database cluster dump complete"
+              echo "dumped $(du -h /work/all.sql | cut -f1), $(grep -c ' rows=' /work/count15.txt) tables"
+          volumeMounts:
+            - name: old
+              mountPath: /old
+              readOnly: true
+            - name: new
+              mountPath: /new
+              readOnly: true
+            - name: work
+              mountPath: /work
+      containers:
+        - name: restore-18
+          image: pgvector/pgvector:0.8.2-pg18
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keyvault
+                  key: POSTGRES_PASSWORD
+          command:
+            - bash
+            - -c
+            - |
+              set -euo pipefail
+              mkdir -p "$PGDATA"
+              chown -R postgres:postgres /var/lib/postgresql
+              chmod 700 "$PGDATA"
+              # Same initialisation as the image entrypoint
+              gosu postgres bash -euo pipefail -c '
+                initdb -D "$PGDATA" --username=postgres --pwfile=<(printf "%s\n" "$POSTGRES_PASSWORD") >/dev/null
+                printf "\nhost all all all scram-sha-256\n" >> "$PGDATA/pg_hba.conf"
+                pg_ctl -D "$PGDATA" -o "-c listen_addresses= -c synchronous_commit=off -c max_wal_size=4GB" -w -t 120 start >/dev/null
+                sed "/^CREATE ROLE postgres;$/d" /work/all.sql | psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 >/dev/null
+                vacuumdb -U postgres --all --analyze-only --jobs=4 --quiet
+                bash /work/count.sh > /work/count18.txt'
+              ok=1
+              diff /work/count15.txt /work/count18.txt || ok=0
+              gosu postgres pg_ctl -D "$PGDATA" -m fast -w -t 300 stop >/dev/null
+              if [ "$ok" != 1 ]; then echo "MIGRATION FAILED: contents differ"; exit 1; fi
+              echo "MIGRATION OK: $(grep -c ' rows=' /work/count18.txt) tables, $(grep -c ' seq=' /work/count18.txt) sequences match"
+          volumeMounts:
+            - name: new
+              mountPath: /var/lib/postgresql
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: old
+          persistentVolumeClaim:
+            claimName: postgres-data-pvc
+        - name: new
+          persistentVolumeClaim:
+            claimName: postgres18-data-pvc
+        - name: work
+          emptyDir: {}

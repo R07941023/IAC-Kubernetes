@@ -1,3 +1,6 @@
+# Migrated from PostgreSQL 15 on 2026-12-22 (see ../06-job/postgres-15-to-18.yaml).
+# Rollback: image pgvector/pgvector:0.8.0-pg15, claimName postgres-data-pvc,
+#           mountPath /var/lib/postgresql/data. PostgreSQL 15 data is untouched in E:\postgres.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -5,6 +8,9 @@ metadata:
   namespace: infra-net
 spec:
   replicas: 1
+  # Never run two servers on the same data directory
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: postgres
@@ -15,7 +21,9 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: pgvector/pgvector:0.8.0-pg15
+          image: pgvector/pgvector:0.8.2-pg18
+          # Was only set in postgresql.conf inside the old data directory
+          args: ["-c", "max_connections=500"]
           ports:
             - containerPort: 5432
           env:
@@ -26,8 +34,9 @@ spec:
                   key: POSTGRES_PASSWORD
           volumeMounts:
             - name: postgres-data
-              mountPath: /var/lib/postgresql/data
+              # 18+ images keep data in <mountPath>/18/docker
+              mountPath: /var/lib/postgresql
       volumes:
         - name: postgres-data
           persistentVolumeClaim:
-            claimName: postgres-data-pvc
+            claimName: postgres18-data-pvc

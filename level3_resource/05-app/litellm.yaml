@@ -17,7 +17,8 @@ spec:
     spec:
       containers:
         - name: litellm-container
-          image: docker.litellm.ai/berriai/litellm:main-stable
+          # main-stable as of 2026-12-22
+          image: docker.litellm.ai/berriai/litellm@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3
           imagePullPolicy: Always
           env:
             - name: STORE_MODEL_IN_DB

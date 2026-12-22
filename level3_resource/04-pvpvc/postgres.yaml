@@ -1,4 +1,4 @@
-# Deploy pv
+# PostgreSQL 15 data, kept for rollback until at least 2027-01-05. Ask before deleting.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -29,3 +29,36 @@ spec:
     requests:
       storage: 30Gi
   storageClassName: postgres-data-pv
+---
+
+# PostgreSQL 18 data
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgres18-data-pv
+spec:
+  storageClassName: postgres18-data-pv
+  capacity:
+    storage: 30Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteMany
+  hostPath:
+    path: "/run/desktop/mnt/host/e/postgres18"
+    type: "DirectoryOrCreate"
+  persistentVolumeReclaimPolicy: Retain
+---
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres18-data-pvc
+  namespace: infra-net
+spec:
+  accessModes:
+    - ReadWriteMany
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 30Gi
+  storageClassName: postgres18-data-pv
