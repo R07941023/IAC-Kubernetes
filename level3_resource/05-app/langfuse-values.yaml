@@ -1,8 +1,17 @@
+# ======================================================================
+# DISABLED 2026-12-22 -- release uninstalled (helm uninstall langfuse -n ai).
+# Data kept: PVCs data-langfuse-clickhouse-shard0-{0,1,2}, data-langfuse-zookeeper-{0,1,2}
+#            and postgres databases langfuse / langfuse_shadow (infra-net).
+# Ingress removed (level2_network/02-ingress/langfuse.yaml, restore from git).
+# To reinstall: remove the replicas: 0 lines below, restore the ingress, then helm install.
+# ======================================================================
 # helm install langfuse langfuse/langfuse -n ai -f langfuse-values.yaml
 # helm upgrade langfuse langfuse/langfuse -n ai -f langfuse-values.yaml
 # helm get values langfuse -n ai
 
 langfuse:
+  # stopped 2026-12-22 (web + worker). Must be the global key: web/worker.replicas=0 falls back to this via `default`
+  replicas: 0
   nextauth:
     secret:
       value: test
@@ -51,6 +60,10 @@ postgresql:
   deploy: false
 
 clickhouse:
+  # stopped 2026-12-22
+  replicaCount: 0
+  zookeeper:
+    replicaCount: 0
   auth:
     existingSecret: keyvault
     existingSecretKey: CLICK_HOUSE_PASSWORD
