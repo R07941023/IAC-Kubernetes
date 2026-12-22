@@ -21,7 +21,7 @@ metadata:
   namespace: infra-net
 spec:
   serviceName: cassandra-dns
-  replicas: 3
+  replicas: 1  # single node since 2026-12-22 (cassandra-1/2 data kept on E:\cassandra\1,2)
   selector:
     matchLabels:
       app: cassandra
@@ -47,7 +47,7 @@ spec:
         - name: CASSANDRA_CLUSTER_NAME
           value: "k8s-cluster"
         - name: CASSANDRA_SEEDS
-          value: "cassandra-0.cassandra-dns.infra-net.svc.cluster.local,cassandra-1.cassandra-dns.infra-net.svc.cluster.local,cassandra-2.cassandra-dns.infra-net.svc.cluster.local"
+          value: "cassandra-0.cassandra-dns.infra-net.svc.cluster.local"
         - name: CASSANDRA_NUM_TOKENS
           value: "256"
         - name: MAX_HEAP_SIZE
