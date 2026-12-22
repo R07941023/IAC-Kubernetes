@@ -1,0 +1,137 @@
+{{- $ctx := dict "root" . "component" "app" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "bloodhound.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  # Port 2112 (metrics and unauthenticated tool API) is left out on purpose
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  selector:
+    {{- include "bloodhound.selector" $ctx | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "bloodhound.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  # Never run two versions against the same databases during migrations
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "bloodhound.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bloodhound.labels" $ctx | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      initContainers:
+        - name: wait-for-databases
+          image: {{ .Values.waitForDatabases.image }}
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z -w 2 {{ .Values.postgres.host | replace ":" " " }}; do echo "waiting for postgres"; sleep 3; done
+              until nc -z -w 2 {{ .Values.neo4j.host | replace ":" " " }}; do echo "waiting for neo4j"; sleep 3; done
+      containers:
+        - name: bloodhound
+          image: {{ .Values.bloodhound.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: bhe_root_url
+              value: {{ .Values.bloodhound.rootUrl | quote }}
+            - name: bhe_log_level
+              value: {{ .Values.bloodhound.logLevel | quote }}
+            - name: bhe_graph_driver
+              value: neo4j
+            - name: bhe_graph_query_memory_limit
+              value: {{ .Values.bloodhound.graphQueryMemoryLimit | quote }}
+            - name: bhe_database_addr
+              value: {{ .Values.postgres.host | quote }}
+            - name: bhe_database_database
+              value: {{ .Values.postgres.database | quote }}
+            - name: bhe_database_username
+              value: {{ .Values.postgres.username | quote }}
+            - name: bhe_database_secret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: POSTGRES_PASSWORD
+            - name: bhe_neo4j_addr
+              value: {{ .Values.neo4j.host | quote }}
+            - name: bhe_neo4j_username
+              value: {{ .Values.neo4j.username | quote }}
+            - name: bhe_neo4j_secret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: NEO4J_PASSWORD
+            - name: bhe_default_admin_principal_name
+              value: {{ .Values.bloodhound.admin.principalName | quote }}
+            - name: bhe_default_admin_email_address
+              value: {{ .Values.bloodhound.admin.emailAddress | quote }}
+            - name: bhe_default_admin_password
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: BLOODHOUND_ADMIN_PASSWORD
+                  optional: true
+            - name: bhe_crypto_jwt_signing_key
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: BLOODHOUND_JWT_SIGNING_KEY
+                  optional: true
+            {{- range $name, $value := .Values.bloodhound.extraEnv }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          # Migrations run before the port opens: allow up to 10 minutes
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources:
+            {{- toYaml .Values.bloodhound.resources | nindent 12 }}
+          volumeMounts:
+            - name: work
+              mountPath: /opt/bloodhound/work
+      volumes:
+        # Scratch space for uploads being ingested; results live in the databases
+        - name: work
+          emptyDir: {}

@@ -1,0 +1,13 @@
+# Data volume for Neo4j 4.4. The Neo4j 2026.06 volume (data-neo4j-0) is separate and kept:
+# 4.4 cannot read it. Its reclaim policy is Delete, so deleting that PVC deletes the data.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: neo4j44-data-pvc
+  namespace: infra-net
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

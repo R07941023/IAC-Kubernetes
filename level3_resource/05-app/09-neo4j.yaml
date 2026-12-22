@@ -1,7 +1,17 @@
+# Neo4j 4.4 for BloodHound, which fails on Neo4j 5 and newer.
+# 4.4 has been out of support since 2025-11-30 and gets no security patches.
+# Community edition has one user database: do not store anything else in it.
+#
 # helm repo add neo4j https://helm.neo4j.com/neo4j
 # helm repo update
-# helm install neo4j neo4j/neo4j -n infra-net -f 09-neo4j.yaml
-# helm upgrade --install neo4j neo4j/neo4j -n infra-net -f 09-neo4j.yaml
+# helm upgrade --install neo4j neo4j/neo4j-standalone --version 4.4.48 -n infra-net -f 09-neo4j.yaml
+#
+# Replacing the 2026.06 release (chart neo4j/neo4j), run from level3_resource:
+#   kubectl apply -f 04-pvpvc/neo4j.yaml
+#   helm uninstall neo4j -n infra-net --wait      (keeps PVC data-neo4j-0)
+#   then the helm upgrade --install above
+# Rollback: helm uninstall neo4j, restore this file from git, then
+#   helm install neo4j neo4j/neo4j --version 2026.6.0 -n infra-net -f 09-neo4j.yaml
 
 neo4j:
   name: "neo4j"
@@ -9,29 +19,25 @@ neo4j:
   passwordFromSecret: "keyvault"
   edition: "community"
   acceptLicenseAgreement: "yes"
-  
-  
+  resources:
+    cpu: "1000m"
+    memory: "3Gi"
+
+config:
+  dbms.memory.heap.initial_size: "1G"
+  dbms.memory.heap.max_size: "1G"
+  dbms.memory.pagecache.size: "512M"
+
 volumes:
   data:
-    mode: defaultStorageClass
-    defaultStorageClass:
-      requests:
-        storage: 10Gi
+    mode: volume
+    volume:
+      persistentVolumeClaim:
+        claimName: neo4j44-data-pvc
 
 services:
-  # for web
-  default:
-    enabled: true
-    spec:
-      type: ClusterIP
-    ports:
-      http:
-        enabled: true
-      https:
-        enabled: false
-      bolt:
-        enabled: false
-  
+  # The "neo4j" ClusterIP service (7474 and 7687) is always created by this chart
+
   # for neo4j
   neo4j:
     enabled: true

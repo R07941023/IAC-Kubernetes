@@ -1,0 +1,7 @@
+apiVersion: v2
+name: bloodhound
+description: BloodHound Community Edition on an existing PostgreSQL and Neo4j 4.4
+type: application
+version: 0.1.0
+appVersion: "9.11.2"
+home: https://github.com/SpecterOps/BloodHound

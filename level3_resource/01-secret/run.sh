@@ -59,3 +59,12 @@ kubectl create -n logging secret tls mydormroom-tls --cert=mydormroom.crt --key=
 kubectl apply -f temp-secret.yaml
 rm -f temp-secret.yaml
 echo "[End] namespace: logging"
+
+echo "[Start] namespace: security"
+kubectl create -n security secret tls mydormroom-tls --cert=mydormroom.crt --key=mydormroom.key --save-config --dry-run=client -o yaml > temp-secret.yaml
+kubectl apply -f temp-secret.yaml
+rm -f temp-secret.yaml
+kubectl create -n security secret generic keyvault --from-env-file=secret_security.ini --dry-run=client -o yaml > temp-secret.yaml
+kubectl apply -f temp-secret.yaml
+rm -f temp-secret.yaml
+echo "[End] namespace: security"

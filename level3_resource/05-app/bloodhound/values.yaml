@@ -1,0 +1,64 @@
+# BloodHound CE in its own namespace, on the shared PostgreSQL 18 and Neo4j 4.4 in infra-net.
+#
+# 1. Fill in level3_resource/01-secret/secret_security.ini:
+#      POSTGRES_PASSWORD            required, same as in the other secret files
+#      NEO4J_PASSWORD               required, same as in secret_app.ini
+#      BLOODHOUND_ADMIN_PASSWORD    login password for "bloodhound", only used on the very first start
+#      BLOODHOUND_JWT_SIGNING_KEY   optional, "openssl rand -base64 32"; otherwise every restart logs users out
+#    The two database passwords must be letters and digits only: BloodHound puts them in a
+#    connection URL without escaping them.
+#
+# 2. Run from the repository root (Neo4j: see level3_resource/05-app/09-neo4j.yaml):
+#      kubectl apply -f level0_namespace/security.yaml
+#      (cd level3_resource/01-secret && ./run.sh)
+#      kubectl apply -f level3_resource/06-job/bloodhound-db.yaml
+#      helm upgrade --install bloodhound level3_resource/05-app/bloodhound -n security
+#
+# The first start takes a few minutes while it creates its Neo4j indexes.
+
+existingSecret: keyvault
+
+bloodhound:
+  image: docker.io/specterops/bloodhound:9.11.2
+  # Used for links and SSO callbacks; both ingress hosts work
+  rootUrl: https://bloodhound.mydormroom.dpdns.org/
+  logLevel: INFO
+  admin:
+    principalName: bloodhound
+    emailAddress: admin@example.com
+  # GiB, 0 = no limit
+  graphQueryMemoryLimit: 2
+  # Extra bhe_* settings, e.g. bhe_enable_cypher_mutations: "true"
+  extraEnv: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    # Each login hashes with Argon2, which takes 1Gi by itself
+    limits:
+      memory: 4Gi
+
+waitForDatabases:
+  image: docker.io/library/busybox:1.37
+
+# Application data. The database is created by 06-job/bloodhound-db.yaml. Needs PostgreSQL 16+.
+postgres:
+  host: postgres.infra-net.svc.cluster.local:5432
+  username: postgres
+  database: bloodhound
+
+# Graph data. Needs Neo4j 4.4. BloodHound treats the whole database as its own.
+neo4j:
+  host: neo4j.infra-net.svc.cluster.local:7687
+  username: neo4j
+
+ingress:
+  enabled: true
+  className: nginx
+  tlsSecretName: mydormroom-tls
+  # SharpHound / AzureHound uploads can be large
+  proxyBodySize: 1g
+  proxyTimeoutSeconds: 600
+  hosts:
+    - bloodhound.mydormroom.com
+    - bloodhound.mydormroom.dpdns.org

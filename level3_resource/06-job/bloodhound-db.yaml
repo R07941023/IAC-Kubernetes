@@ -1,0 +1,34 @@
+# Creates the bloodhound database on the shared PostgreSQL. Does nothing if it already exists.
+# To run again: kubectl delete -f bloodhound-db.yaml, then apply it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bloodhound-db
+  namespace: security
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: init
+          image: pgvector/pgvector:0.8.2-pg18
+          env:
+            - name: PGHOST
+              value: postgres.infra-net.svc.cluster.local
+            - name: PGUSER
+              value: postgres
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keyvault
+                  key: POSTGRES_PASSWORD
+          command:
+            - bash
+            - -c
+            - |
+              set -euo pipefail
+              psql -d postgres -v ON_ERROR_STOP=1 -q <<'SQL'
+              select 'create database bloodhound' where not exists (select from pg_database where datname = 'bloodhound') \gexec
+              SQL
+              psql -d bloodhound -Atc "select 'OK: connected to '||current_database()"

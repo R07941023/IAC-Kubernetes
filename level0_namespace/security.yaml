@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: security # namespace name
+  labels:
+    name: security # namespace name
+---
