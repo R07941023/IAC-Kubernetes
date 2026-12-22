@@ -32,7 +32,7 @@ spec:
     spec:
       containers:
         - name: minio
-          image: minio/minio
+          image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
           args:
             - server
             - http://minio-{0...3}.minio-dns.infra-net.svc.cluster.local/data
