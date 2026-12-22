@@ -1,3 +1,13 @@
+# ======================================================================
+# DISABLED 2026-12-22 -- release uninstalled (helm uninstall kafka -n infra-net).
+# Do NOT deploy until the image is fixed: docker.io/bitnami/kafka:4.0.0-debian-12-r10
+# was removed from Docker Hub (use bitnamilegacy/kafka or another image).
+# Data kept: PVCs data-kafka-controller-{0,1,2} (Retain).
+# To reinstall on the old data, first restore the KRaft cluster-id secret:
+#   kubectl apply -f %USERPROFILE%\k8s-backup\kafka-secrets-20261222.yaml
+# (secret kafka-kraft keeps its Helm ownership labels, so the chart adopts it)
+# Note: this chart cannot scale to 0 (validation rejects controller.replicaCount: 0).
+# ======================================================================
 # deploy
 # helm install kafka bitnami/kafka -f kafka-values.yaml
 # helm upgrade --install kafka bitnami/kafka -n infra-net -f 06-kafka-values.yaml
